@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
+## [1.1.2.emg] - 2026-12-20
+
+### Fixed
+
+- `scandir` no longer issues a HeadObject request per file when the caller
+  only asks for `basic`, `details`, or `urls`. Size and modified time are
+  taken from the list_objects response. The `s3` namespace still uses
+  HeadObject (EMDG-16427).
+
 ## [1.1.0] - 2018-01-01
 
 ### Changed

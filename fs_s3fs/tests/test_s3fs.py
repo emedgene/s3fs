@@ -79,3 +79,92 @@ class TestS3FSHelpers(unittest.TestCase):
                              {'ACL': 'acl', 'CacheControl': 'cc', 'ContentType': 'application/json'})
         self.assertDictEqual(s3._get_upload_args('unknown.unknown'),
                              {'ACL': 'acl', 'CacheControl': 'cc', 'ContentType': 'binary/octet-stream'})
+
+    def test_scandir_details_uses_listing_without_head(self):
+        """details/basic must not create per-file Object (HeadObject) lookups."""
+        from datetime import datetime
+        from unittest.mock import MagicMock, PropertyMock, patch
+
+        from fs.time import datetime_to_epoch
+
+        modified = datetime(2024, 1, 2, 3, 4, 5)
+        listing = {
+            "Contents": [
+                {"Key": "sample00.vcf.gz", "Size": 10, "LastModified": modified},
+                {"Key": "sample01.vcf.gz", "Size": 20, "LastModified": modified},
+            ],
+            "CommonPrefixes": [
+                {"Prefix": "dir0/"},
+            ],
+        }
+
+        s3fs = S3FS("bucket", strict=False)
+        paginator = MagicMock()
+        paginator.paginate.return_value = [listing]
+        client = MagicMock()
+        client.get_paginator.return_value = paginator
+        s3_resource = MagicMock()
+
+        with patch.object(S3FS, "client", new_callable=PropertyMock) as client_prop:
+            client_prop.return_value = client
+            with patch.object(S3FS, "s3", new_callable=PropertyMock) as s3_prop:
+                s3_prop.return_value = s3_resource
+                with patch.object(
+                    S3FS, "_info_from_object", wraps=s3fs._info_from_object
+                ) as info_from_object:
+                    entries = list(
+                        s3fs.scandir("/", namespaces=["details"], page=(0, 10))
+                    )
+
+        s3_resource.Object.assert_not_called()
+        info_from_object.assert_not_called()
+        self.assertEqual(
+            [e.name for e in entries],
+            ["dir0", "sample00.vcf.gz", "sample01.vcf.gz"],
+        )
+        self.assertTrue(entries[0].is_dir)
+        self.assertFalse(entries[1].is_dir)
+        self.assertEqual(entries[1].size, 10)
+        self.assertEqual(
+            entries[1].get("details", "modified"), datetime_to_epoch(modified)
+        )
+        self.assertEqual(entries[2].size, 20)
+
+    def test_scandir_s3_namespace_still_loads_object(self):
+        """s3 namespace needs HeadObject fields that are not in the listing."""
+        from datetime import datetime
+        from unittest.mock import MagicMock, PropertyMock, patch
+
+        modified = datetime(2024, 1, 2, 3, 4, 5)
+        listing = {
+            "Contents": [
+                {"Key": "sample00.vcf.gz", "Size": 10, "LastModified": modified},
+            ],
+            "CommonPrefixes": (),
+        }
+
+        s3fs = S3FS("bucket", strict=False)
+        paginator = MagicMock()
+        paginator.paginate.return_value = [listing]
+        client = MagicMock()
+        client.get_paginator.return_value = paginator
+
+        fake_obj = MagicMock()
+        fake_obj.key = "sample00.vcf.gz"
+        fake_obj.last_modified = modified
+        fake_obj.content_length = 10
+        for attr in S3FS._object_attributes:
+            getattr(fake_obj, attr)
+
+        s3_resource = MagicMock()
+        s3_resource.Object.return_value = fake_obj
+
+        with patch.object(S3FS, "client", new_callable=PropertyMock) as client_prop:
+            client_prop.return_value = client
+            with patch.object(S3FS, "s3", new_callable=PropertyMock) as s3_prop:
+                s3_prop.return_value = s3_resource
+                entries = list(s3fs.scandir("/", namespaces=["s3", "details"]))
+
+        s3_resource.Object.assert_called_once_with("bucket", "sample00.vcf.gz")
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0].name, "sample00.vcf.gz")
