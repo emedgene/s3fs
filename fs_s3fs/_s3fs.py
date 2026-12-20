@@ -421,6 +421,33 @@ class S3FS(FS):
             info["urls"] = {"download": url}
         return info
 
+    def _info_from_listing(self, obj_dict, namespaces):
+        """Make an info dict from a list_objects Contents entry.
+
+        Uses Size and LastModified from the listing response so callers that
+        only need basic/details/urls avoid a HeadObject per file.
+        """
+        key = obj_dict["Key"]
+        path = self._key_to_path(key)
+        name = basename(path.rstrip("/"))
+        is_dir = key.endswith(self.delimiter)
+        info = {"basic": {"name": name, "is_dir": is_dir}}
+        if "details" in namespaces:
+            _type = int(ResourceType.directory if is_dir else ResourceType.file)
+            info["details"] = {
+                "accessed": None,
+                "modified": datetime_to_epoch(obj_dict["LastModified"]),
+                "size": obj_dict["Size"],
+                "type": _type,
+            }
+        if "urls" in namespaces:
+            url = self.client.generate_presigned_url(
+                ClientMethod="get_object",
+                Params={"Bucket": self._bucket_name, "Key": key},
+            )
+            info["urls"] = {"download": url}
+        return info
+
     def isdir(self, path):
         _path = self.validatepath(path)
         try:
@@ -722,9 +749,19 @@ class S3FS(FS):
                 for _obj in result.get("Contents", ()):
                     name = _obj["Key"][prefix_len:]
                     if name:
-                        with s3errors(path):
-                            obj = self.s3.Object(self._bucket_name, _obj["Key"])
-                        info = self._info_from_object(obj, namespaces)
+                        # The s3 namespace needs fields that are not in the
+                        # listing (content type, metadata, …), so keep the
+                        # HeadObject path. basic/details/urls can be built
+                        # from the listing and must not pay per-file HEAD,
+                        # or deep pages of large folders take minutes.
+                        if "s3" in namespaces:
+                            with s3errors(path):
+                                obj = self.s3.Object(
+                                    self._bucket_name, _obj["Key"]
+                                )
+                            info = self._info_from_object(obj, namespaces)
+                        else:
+                            info = self._info_from_listing(_obj, namespaces)
                         yield Info(info)
 
         iter_info = iter(gen_info())
