@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
+## [1.1.2] - 2026-12-20
+
+### Fixed
+
+- `scandir` no longer issues a HeadObject request per file when the caller
+  only asks for `basic`, `details`, or `urls`. Size and modified time are
+  taken from the list_objects response. The `s3` namespace still uses
+  HeadObject (EMDG-16427).
+- Directory listing stays listing-only for both APIs: `listdir` (names from
+  `list_objects`, no per-file HEAD) and `scandir` as above. Regression tests
+  cover details, deep pages, empty/urls namespaces, listdir, and listing vs
+  HeadObject field parity.
+
 ## [1.1.0] - 2018-01-01
 
 ### Changed
