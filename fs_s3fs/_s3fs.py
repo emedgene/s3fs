@@ -431,14 +431,26 @@ class S3FS(FS):
         path = self._key_to_path(key)
         name = basename(path.rstrip("/"))
         is_dir = key.endswith(self.delimiter)
-        info = {"basic": {"name": name, "is_dir": is_dir}}
+        info = {
+            "basic": {
+                "name": name,
+                "is_dir": is_dir,
+            }
+        }
         if "details" in namespaces:
-            _type = int(ResourceType.directory if is_dir else ResourceType.file)
+            last_modified = obj_dict.get("LastModified")
+            resource_type = int(
+                ResourceType.directory if is_dir else ResourceType.file
+            )
             info["details"] = {
                 "accessed": None,
-                "modified": datetime_to_epoch(obj_dict["LastModified"]),
-                "size": obj_dict["Size"],
-                "type": _type,
+                "modified": (
+                    datetime_to_epoch(last_modified)
+                    if last_modified is not None
+                    else None
+                ),
+                "size": obj_dict.get("Size", 0),
+                "type": resource_type,
             }
         if "urls" in namespaces:
             url = self.client.generate_presigned_url(

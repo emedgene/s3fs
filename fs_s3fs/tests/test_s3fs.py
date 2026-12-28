@@ -289,3 +289,10 @@ class TestS3FSHelpers(unittest.TestCase):
         self.assertEqual(listing_info["details"]["type"], object_info["details"]["type"])
         self.assertEqual(listing_info["basic"]["name"], "my sample.vcf.gz")
         self.assertEqual(listing_info["details"]["modified"], datetime_to_epoch(modified))
+
+    def test_info_from_listing_missing_size_and_modified(self):
+        """Missing listing fields must not raise; use safe defaults."""
+        s3fs = S3FS("bucket", strict=False)
+        info = s3fs._info_from_listing({"Key": "a.txt"}, ["details"])
+        self.assertEqual(info["details"]["size"], 0)
+        self.assertIsNone(info["details"]["modified"])
